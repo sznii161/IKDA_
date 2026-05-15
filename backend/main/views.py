@@ -1,5 +1,8 @@
 import json
 import os
+import requests
+from bs4 import BeautifulSoup
+from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -16,17 +19,63 @@ SYSTEM_PROMPT = (
     '"severity": "low|medium|high", "quote": "원문 발췌", "explanation": "설명"}]}'
 )
 
+def _cors_ok():
+    r = JsonResponse({})
+    r["Access-Control-Allow-Origin"] = "*"
+    r["Access-Control-Allow-Headers"] = "Content-Type"
+    r["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+    return r
+
+def _resolve_api_key(body: dict) -> str:
+    """
+    우선순위: 1) 서버 환경변수  2) 요청 body의 api_key
+    → 서버에 키가 있으면 클라이언트 키는 무시 (보안 우선)
+    → 서버에 키가 없으면 사용자가 입력한 키 사용
+    """
+    server_key = getattr(settings, 'OPENAI_API_KEY', '') or os.environ.get('OPENAI_API_KEY', '')
+    if server_key:
+        return server_key
+    return body.get('api_key', '').strip()
+
+@csrf_exempt
+@require_http_methods(["POST", "OPTIONS"])
+def fetch_url_text(request):
+    if request.method == "OPTIONS":
+        return _cors_ok()
+    try:
+        body = json.loads(request.body)
+        url = body.get("url", "").strip()
+    except Exception:
+        return JsonResponse({"error": "올바른 JSON 형식이 아닙니다."}, status=400)
+    if not url:
+        return JsonResponse({"error": "URL을 입력해주세요."}, status=400)
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "ko-KR,ko;q=0.9",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        }
+        res = requests.get(url, headers=headers, timeout=10)
+        res.raise_for_status()
+        soup = BeautifulSoup(res.text, "html.parser")
+        for tag in soup(["script", "style", "nav", "header", "footer", "aside", "iframe"]):
+            tag.decompose()
+        article = soup.find("article")
+        paragraphs = (article or soup).find_all("p")
+        text = "\n".join(p.get_text(strip=True) for p in paragraphs if len(p.get_text(strip=True)) > 20)
+        if not text:
+            text = soup.get_text(separator="\n", strip=True)
+        return JsonResponse({"text": text[:5000]})
+    except requests.exceptions.Timeout:
+        return JsonResponse({"error": "URL 요청 시간이 초과됐습니다."}, status=400)
+    except requests.exceptions.RequestException as e:
+        return JsonResponse({"error": f"URL에서 내용을 가져올 수 없습니다: {str(e)}"}, status=400)
 
 @csrf_exempt
 @require_http_methods(["POST", "OPTIONS"])
 def analyze_bias(request):
     if request.method == "OPTIONS":
-        r = JsonResponse({})
-        r["Access-Control-Allow-Origin"] = "*"
-        r["Access-Control-Allow-Headers"] = "Content-Type"
-        r["Access-Control-Allow-Methods"] = "POST, OPTIONS"
-        return r
-
+        return _cors_ok()
     try:
         body = json.loads(request.body)
         text = body.get("text", "").strip()
@@ -38,9 +87,9 @@ def analyze_bias(request):
     if len(text) > 5000:
         return JsonResponse({"error": "텍스트는 5000자 이내로 입력해주세요."}, status=400)
 
-    api_key = os.environ.get("OPENAI_API_KEY", "")
+    api_key = _resolve_api_key(body)
     if not api_key:
-        return JsonResponse({"error": "OPENAI_API_KEY가 설정되지 않았습니다."}, status=500)
+        return JsonResponse({"error": "API 키가 없습니다. 설정 페이지에서 OpenAI API 키를 입력해주세요."}, status=401)
 
     try:
         client = OpenAI(api_key=api_key)
@@ -56,4 +105,7 @@ def analyze_bias(request):
         result = json.loads(completion.choices[0].message.content)
         return JsonResponse(result)
     except Exception as e:
-        return JsonResponse({"error": f"AI 분석 중 오류 발생: {str(e)}"}, status=500)
+        err = str(e)
+        if "Incorrect API key" in err or "invalid_api_key" in err:
+            return JsonResponse({"error": "API 키가 올바르지 않습니다. 설정 페이지에서 키를 확인해주세요."}, status=401)
+        return JsonResponse({"error": f"AI 분석 중 오류 발생: {err}"}, status=500)

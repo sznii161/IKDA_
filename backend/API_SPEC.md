@@ -1,12 +1,26 @@
 # Bias Detector API Spec
 
-## Endpoint
+## POST /api/fetch-url/
 
-### POST /api/analyze/
+URL에서 기사 본문을 크롤링하여 텍스트로 반환합니다.
 
-경제 기사 또는 보고서 텍스트를 분석하여 편향 패턴을 반환합니다.
+**Request**
+```json
+{ "url": "https://example.com/article" }
+```
 
-**Request Body**
+**Response (200)**
+```json
+{ "text": "추출된 기사 본문 텍스트..." }
+```
+
+---
+
+## POST /api/analyze/
+
+텍스트의 편향 패턴을 GPT로 분석합니다.
+
+**Request**
 ```json
 { "text": "분석할 텍스트 (최대 5000자)" }
 ```

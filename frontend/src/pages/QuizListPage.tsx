@@ -1,21 +1,19 @@
-// @ts-nocheck
-/* eslint-disable */
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getQuizList } from '../api/quizApi';
+import { getQuizList, Quiz } from '../api/quizApi';
 
 const difficultyLabel = (d: string) => ({ easy: '🟢 쉬움', medium: '🟡 보통', hard: '🔴 어려움' }[d] ?? d);
 const difficultyColor = (d: string) => ({ easy: '#27ae60', medium: '#f39c12', hard: '#e74c3c' }[d] ?? '#666');
 
 export default function QuizListPage() {
-  const [quizzes, setQuizzes] = useState<any>([]);
-  const [loading, setLoading] = useState<any>(true);
-  const [error, setError] = useState<any>(null);
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     getQuizList()
-      .then((setQuizzes))
+      .then((data) => setQuizzes(data))
       .catch(() => setError('퀴즈 목록을 불러오지 못했습니다.'))
       .finally(() => setLoading(false));
   }, []);
@@ -29,7 +27,7 @@ export default function QuizListPage() {
       <p style={{ color: '#666', marginBottom: 30 }}>경제 데이터 편향을 직접 탐지해보세요</p>
       
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {quizzes.map((quiz: any) => (
+        {quizzes.map((quiz: Quiz) => (
           <div key={quiz.id} 
             style={{ background: '#fff', border: '1px solid #e1e4e6', borderRadius: 16, padding: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
             <div>
@@ -39,7 +37,7 @@ export default function QuizListPage() {
                 </span>
                 <span style={{ color: '#aaa', fontSize: '0.85rem' }}>•</span>
                 <span style={{ color: '#888', fontSize: '0.85rem', fontWeight: 500 }}>
-                  {quiz.reward_xp} XP
+                  {quiz.xp_reward} XP
                 </span>
               </div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, color: '#1a1a1a' }}>
